@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3](https://github.com/WYRE-AI/node-halopsa/compare/v1.1.2...v1.1.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* align SDK package entry points and setup examples ([#113](https://github.com/WYRE-AI/node-halopsa/issues/113)) ([abbe234](https://github.com/WYRE-AI/node-halopsa/commit/abbe2344992e612a440290c852a7e6c2d1bd0be2))
+* honor pagination options on reference lists ([#112](https://github.com/WYRE-AI/node-halopsa/issues/112)) ([25d8d1f](https://github.com/WYRE-AI/node-halopsa/commit/25d8d1f61449f447e21e8e7c3c35533e7329faa4))
+* **release:** add changelogTitle config to prevent changelog header orphaning ([#91](https://github.com/WYRE-AI/node-halopsa/issues/91)) ([6537991](https://github.com/WYRE-AI/node-halopsa/commit/65379910da9273bc743b28436d5922ac3498917c))
+
+
 ## [1.1.2](https://github.com/WYRE-AI/node-halopsa/compare/v1.1.1...v1.1.2) (2026-10-16)
 
 
