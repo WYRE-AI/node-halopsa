@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).
 
+## [1.1.3](https://github.com/WYRE-AI/node-halopsa/compare/v1.1.2...v1.1.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* align SDK package entry points and setup examples ([#113](https://github.com/WYRE-AI/node-halopsa/issues/113)) ([abbe234](https://github.com/WYRE-AI/node-halopsa/commit/abbe2344992e612a440290c852a7e6c2d1bd0be2))
+* **deps:** bump vite to a patched version (CVE-2026-140097) ([#119](https://github.com/WYRE-AI/node-halopsa/issues/119)) ([87213e3](https://github.com/WYRE-AI/node-halopsa/commit/87213e3282c9abf72488fd797bef07b74105ae41))
+* honor pagination options on reference lists ([#112](https://github.com/WYRE-AI/node-halopsa/issues/112)) ([25d8d1f](https://github.com/WYRE-AI/node-halopsa/commit/25d8d1f61449f447e21e8e7c3c35533e7329faa4))
+* **release:** add changelogTitle config to prevent changelog header orphaning ([#91](https://github.com/WYRE-AI/node-halopsa/issues/91)) ([6537991](https://github.com/WYRE-AI/node-halopsa/commit/65379910da9273bc743b28436d5922ac3498917c))
+
+
 ## [1.1.2](https://github.com/WYRE-AI/node-halopsa/compare/v1.1.1...v1.1.2) (2026-10-16)
 
 
