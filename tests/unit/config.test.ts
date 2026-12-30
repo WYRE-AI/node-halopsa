@@ -16,7 +16,7 @@ describe('resolveConfig', () => {
     expect(config.baseUrl).toBe('https://mycompany.halopsa.com');
     expect(config.clientId).toBe('test-id');
     expect(config.clientSecret).toBe('test-secret');
-    expect(config.scope).toBe('all');
+    expect(config.scope).toBe('all:standard');
   });
 
   it('should resolve config with explicit baseUrl', () => {

@@ -20,6 +20,8 @@ npm install node-halopsa
 
 ## Quick Start
 
+Enable `all:standard` in the Halo API app. The client requests only `all:standard` by default. Team-scoped reads are limited to what `all:standard` returns.
+
 ```typescript
 import { HaloPsaClient } from 'node-halopsa';
 
@@ -58,7 +60,7 @@ const client = new HaloPsaClient({
 
   // Optional
   tenantId: 'specific-tenant-id',              // For multi-tenant applications
-  scope: 'all',                                 // OAuth scope (default: 'all')
+  scope: 'all:standard',                       // Default OAuth scope
 
   // Rate limiting (optional)
   rateLimit: {

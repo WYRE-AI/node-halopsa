@@ -112,7 +112,7 @@ export interface HaloPsaConfig {
   baseUrl?: string;
   /** Tenant ID for multi-tenant applications */
   tenantId?: string;
-  /** OAuth scope (default: 'all') */
+  /** OAuth scope (default: 'all:standard') */
   scope?: string;
   /** Rate limiting configuration */
   rateLimit?: Partial<RateLimitConfig>;
@@ -151,7 +151,7 @@ export function resolveConfig(config: HaloPsaConfig): ResolvedConfig {
     clientSecret: config.clientSecret,
     baseUrl,
     tenantId: config.tenantId,
-    scope: config.scope ?? 'all',
+    scope: config.scope ?? 'all:standard',
     rateLimit: {
       ...DEFAULT_RATE_LIMIT_CONFIG,
       ...config.rateLimit,
