@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Changed the default OAuth scope from `all` to `all:standard`. Explicit scope overrides still work. The Halo API app needs only `all:standard`. Add `all:teams` only for access to teams beyond the logged-in agent's own.
+
 ### Security
 
 - Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).

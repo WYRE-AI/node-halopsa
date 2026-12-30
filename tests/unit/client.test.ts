@@ -3,14 +3,18 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { server } from '../mocks/server.js';
+import { tokenSuccess } from '../fixtures/auth/index.js';
 import { HaloPsaClient } from '../../src/client.js';
 
 describe('HaloPsaClient', () => {
-  const createClient = () =>
+  const createClient = (options: { scope?: string } = {}) =>
     new HaloPsaClient({
       clientId: 'test-client-id',
       clientSecret: 'test-client-secret',
       tenant: 'testcompany',
+      ...options,
     });
 
   describe('constructor', () => {
@@ -39,6 +43,25 @@ describe('HaloPsaClient', () => {
           })
       ).toThrow('Either tenant or baseUrl must be provided');
     });
+  });
+
+  it.each([
+    { options: {}, expected: 'all:standard' },
+    { options: { scope: 'edit:tickets' }, expected: 'edit:tickets' },
+  ])('requests exactly $expected in the client credentials grant', async ({ options, expected }) => {
+    const client = createClient(options);
+    let body = new URLSearchParams();
+    server.use(
+      http.post(`${client.getConfig().baseUrl}/auth/token`, async ({ request }) => {
+        body = new URLSearchParams(await request.text());
+        return HttpResponse.json({ ...tokenSuccess, scope: expected });
+      })
+    );
+
+    await client.tickets.list();
+
+    expect(body.get('grant_type')).toBe('client_credentials');
+    expect(body.getAll('scope')).toEqual([expected]);
   });
 
   describe('resource initialization', () => {

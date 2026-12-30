@@ -20,6 +20,8 @@ npm install node-halopsa
 
 ## Quick Start
 
+The Halo API app needs only `all:standard`, the default OAuth scope. To access teams beyond the logged-in agent's own, also grant `all:teams` and set `scope: 'all:standard all:teams'` in the client configuration.
+
 ```typescript
 import { HaloPsaClient } from 'node-halopsa';
 
@@ -58,7 +60,7 @@ const client = new HaloPsaClient({
 
   // Optional
   tenantId: 'specific-tenant-id',              // For multi-tenant applications
-  scope: 'all',                                 // OAuth scope (default: 'all')
+  scope: 'all:standard',                       // Default OAuth scope
 
   // Rate limiting (optional)
   rateLimit: {
