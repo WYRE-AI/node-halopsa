@@ -7,15 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- Compatibility improvement: when no scope is configured, the client requests the default `all:standard` OAuth scope and, if HaloPSA rejects it with `invalid_scope`, retries once with `all`, so Halo API apps that only grant `all` keep working. An explicitly configured scope disables this fallback. The granted scope is available via `getGrantedScope()`.
-- Harden token request: no redirects; concise auth errors.
-
-### Security
-
-- Bump vite to 8.4.3 (via lockfile refresh) to fix CVE-2026-140097 / GHSA-p4f5-76q4-ffq7 in the dev server (WYREAI-2194).
-
 ## [1.1.2](https://github.com/WYRE-AI/node-halopsa/compare/v1.1.1...v1.1.2) (2026-10-16)
 
 
