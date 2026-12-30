@@ -5,24 +5,46 @@
 import { HALOPSA_SCOPE_LEGACY, HALOPSA_SCOPE_STANDARD, type ResolvedConfig } from './config.js';
 import { HaloPsaAuthenticationError } from './errors.js';
 
-type HaloOAuthScope = typeof HALOPSA_SCOPE_STANDARD | typeof HALOPSA_SCOPE_LEGACY;
+const OAUTH_ERROR_CODES = new Set([
+  'invalid_request',
+  'invalid_client',
+  'invalid_grant',
+  'unauthorized_client',
+  'unsupported_grant_type',
+  'invalid_scope',
+  'invalid_token',
+  'insufficient_scope',
+  'access_denied',
+  'server_error',
+  'temporarily_unavailable',
+]);
 
-function isHaloInvalidScopeRejection(status: number, body: string | undefined): boolean {
-  if (status !== 400 && status !== 401) return false;
-  const trimmed = body?.trim();
-  if (!trimmed) return false;
+function parseOAuthError(body: string | undefined): string | undefined {
+  if (!body) return undefined;
 
   try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    return (
+    const parsed = JSON.parse(body) as unknown;
+    if (
       typeof parsed === 'object' &&
       parsed !== null &&
       'error' in parsed &&
-      parsed.error === 'invalid_scope'
-    );
+      typeof parsed.error === 'string' &&
+      OAUTH_ERROR_CODES.has(parsed.error)
+    ) {
+      return parsed.error;
+    }
   } catch {
-    return false;
+    // Ignore non-JSON error bodies.
   }
+  return undefined;
+}
+
+function tokenError(status: number, code?: string): HaloPsaAuthenticationError {
+  return new HaloPsaAuthenticationError(
+    `Failed to acquire token: ${status}${code ? ` ${code}` : ''}`,
+    status,
+    code ? { error: code } : undefined
+  );
 }
 
 /**
@@ -76,12 +98,13 @@ const EXPIRY_BUFFER_MS = 2 * 60 * 1000;
  */
 export class AuthManager {
   private readonly config: ResolvedConfig;
-  private preferredScope: HaloOAuthScope = HALOPSA_SCOPE_STANDARD;
+  private preferredScope: string;
   private token: TokenInfo | null = null;
   private refreshPromise: Promise<TokenInfo> | null = null;
 
   constructor(config: ResolvedConfig) {
     this.config = config;
+    this.preferredScope = config.scope;
   }
 
   /**
@@ -146,9 +169,7 @@ export class AuthManager {
    */
   private async acquireToken(): Promise<TokenInfo> {
     // Set up the promise to prevent concurrent requests
-    const scope =
-      this.config.scope === HALOPSA_SCOPE_STANDARD ? this.preferredScope : this.config.scope;
-    this.refreshPromise = this.doAcquireToken(scope);
+    this.refreshPromise = this.doAcquireToken(this.preferredScope);
 
     try {
       const token = await this.refreshPromise;
@@ -163,13 +184,14 @@ export class AuthManager {
    * Perform the actual token acquisition using Client Credentials flow
    */
   private async doAcquireToken(scope: string): Promise<TokenInfo> {
+    const { clientSecret } = this.config;
     const tokenUrl = `${this.config.baseUrl}/auth/token`;
 
     // Build the request body for client credentials flow
     const bodyParams = new URLSearchParams({
       grant_type: 'client_credentials',
       client_id: this.config.clientId,
-      client_secret: this.config.clientSecret,
+      client_secret: clientSecret,
       scope,
     });
 
@@ -178,54 +200,62 @@ export class AuthManager {
       bodyParams.append('tenant', this.config.tenantId);
     }
 
+    let response: Response;
     try {
-      const response = await fetch(tokenUrl, {
+      response = await fetch(tokenUrl, {
+        redirect: 'manual',
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
         },
         body: bodyParams.toString(),
       });
-
-      if (!response.ok) {
-        const errorBody = await response.text().catch(() => undefined);
-        if (
-          scope === HALOPSA_SCOPE_STANDARD &&
-          isHaloInvalidScopeRejection(response.status, errorBody)
-        ) {
-          const token = await this.doAcquireToken(HALOPSA_SCOPE_LEGACY);
-          this.preferredScope = HALOPSA_SCOPE_LEGACY;
-          return token;
-        }
-
-        throw new HaloPsaAuthenticationError(
-          `Failed to acquire token: ${response.status} ${response.statusText}`,
-          response.status,
-          errorBody
-        );
-      }
-
-      const data = (await response.json()) as OAuthTokenResponse;
-
-      // Calculate expiry time (expires_in is in seconds)
-      const expiresAt = Date.now() + data.expires_in * 1000;
-
-      return {
-        accessToken: data.access_token,
-        tokenType: data.token_type,
-        expiresAt,
-        scope,
-      };
     } catch (error) {
-      if (error instanceof HaloPsaAuthenticationError) {
-        throw error;
-      }
-      throw new HaloPsaAuthenticationError(
-        `Failed to acquire token: ${describeRequestError(error)}`,
-        0,
-        error
-      );
+      const message = describeRequestError(error);
+      const detail = clientSecret ? message.replaceAll(clientSecret, '[redacted]') : message;
+      throw new HaloPsaAuthenticationError(`Failed to acquire token: ${detail}`, 0);
     }
+
+    const { status } = response;
+    if ((status >= 300 && status < 400) || response.type === 'opaqueredirect') {
+      throw tokenError(status);
+    }
+
+    if (!response.ok) {
+      const code = parseOAuthError(await response.text().catch(() => undefined));
+      if (
+        this.config.scopeDefaulted === true &&
+        scope === HALOPSA_SCOPE_STANDARD &&
+        (status === 400 || status === 401) &&
+        code === 'invalid_scope'
+      ) {
+        const token = await this.doAcquireToken(HALOPSA_SCOPE_LEGACY);
+        this.preferredScope = HALOPSA_SCOPE_LEGACY;
+        return token;
+      }
+
+      throw tokenError(status, clientSecret && code?.includes(clientSecret) ? undefined : code);
+    }
+
+    let data: OAuthTokenResponse;
+    try {
+      data = (await response.json()) as OAuthTokenResponse;
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        throw tokenError(status);
+      }
+    } catch {
+      throw tokenError(status);
+    }
+
+    // Calculate expiry time (expires_in is in seconds)
+    const expiresAt = Date.now() + data.expires_in * 1000;
+
+    return {
+      accessToken: data.access_token,
+      tokenType: data.token_type,
+      expiresAt,
+      scope,
+    };
   }
 
   /**

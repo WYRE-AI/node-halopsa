@@ -115,7 +115,7 @@ export interface HaloPsaConfig {
   baseUrl?: string;
   /** Tenant ID for multi-tenant applications */
   tenantId?: string;
-  /** OAuth scope (default: 'all:standard') */
+  /** Omit to try 'all:standard' with fallback to 'all'. An explicit scope disables fallback. */
   scope?: string;
   /** Rate limiting configuration */
   rateLimit?: Partial<RateLimitConfig>;
@@ -130,6 +130,7 @@ export interface ResolvedConfig {
   baseUrl: string;
   tenantId?: string;
   scope: string;
+  scopeDefaulted?: boolean;
   rateLimit: RateLimitConfig;
 }
 
@@ -155,6 +156,7 @@ export function resolveConfig(config: HaloPsaConfig): ResolvedConfig {
     baseUrl,
     tenantId: config.tenantId,
     scope: config.scope ?? HALOPSA_SCOPE_STANDARD,
+    scopeDefaulted: config.scope === undefined,
     rateLimit: {
       ...DEFAULT_RATE_LIMIT_CONFIG,
       ...config.rateLimit,

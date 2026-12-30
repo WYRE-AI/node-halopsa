@@ -8,27 +8,18 @@ import { tokenSuccess } from '../fixtures/auth/index.js';
 import { server } from '../mocks/server.js';
 import { AuthManager } from '../../src/auth.js';
 import { HaloPsaAuthenticationError } from '../../src/errors.js';
-import type { ResolvedConfig } from '../../src/config.js';
+import { resolveConfig, type ResolvedConfig } from '../../src/config.js';
 
 describe('AuthManager', () => {
   let config: ResolvedConfig;
   let authManager: AuthManager;
 
   beforeEach(() => {
-    config = {
+    config = resolveConfig({
       clientId: 'test-client-id',
       clientSecret: 'test-client-secret',
       baseUrl: 'https://testcompany.halopsa.com',
-      scope: 'all:standard',
-      rateLimit: {
-        enabled: true,
-        maxRequests: 500,
-        windowMs: 180000,
-        throttleThreshold: 0.8,
-        retryAfterMs: 5000,
-        maxRetries: 3,
-      },
-    };
+    });
     authManager = new AuthManager(config);
   });
 
@@ -47,6 +38,46 @@ describe('AuthManager', () => {
 
     afterEach(() => {
       vi.unstubAllGlobals();
+    });
+
+    it.each([307, 308])('rejects %i without forwarding credentials', async (status) => {
+      const tokenUrl = `${config.baseUrl}/auth/token`;
+      const location = 'https://other.example/auth/token';
+      const redirect = Response.json({ error: 'invalid_scope' }, { status, headers: { location } });
+      const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+        if (url === location) return Response.json(tokenSuccess);
+        if (init?.redirect !== 'manual' && init?.redirect !== 'error') {
+          return fetch(location, init);
+        }
+        return redirect;
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const error = await authManager.getToken().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HaloPsaAuthenticationError);
+      expect(error).toMatchObject({ message: `Failed to acquire token: ${status}` });
+      expect(redirect.bodyUsed).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        tokenUrl,
+        expect.objectContaining({ redirect: 'manual' })
+      );
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([tokenUrl]);
+    });
+
+    it('rejects an opaque redirect on the fallback request', async () => {
+      const redirect = Object.defineProperty(Response.error(), 'type', { value: 'opaqueredirect' });
+      const readBody = vi.spyOn(redirect, 'text');
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ error: 'invalid_scope' }, { status: 400 }))
+        .mockResolvedValueOnce(redirect);
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(authManager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(readBody).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock.mock.calls[1]?.[1].redirect).toBe('manual');
     });
 
     it('reports the requested standard scope even if the response says all', async () => {
@@ -103,6 +134,16 @@ describe('AuthManager', () => {
       expect(scopes).toEqual(['all:standard']);
     });
 
+    it('requires the defaulted flag to retry', async () => {
+      const manager = new AuthManager({ ...config, scopeDefaulted: undefined });
+      const scopes = recordScopes(() =>
+        HttpResponse.json({ error: 'invalid_scope' }, { status: 400 })
+      );
+
+      await expect(manager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(scopes).toEqual(['all:standard']);
+    });
+
     it.each(['all', 'edit:tickets'])('does not retry explicit scope %s', async (scope) => {
       const manager = new AuthManager({ ...config, scope });
       const scopes = recordScopes(() =>
@@ -151,18 +192,62 @@ describe('AuthManager', () => {
       expect(token2).toBe('mock-jwt-token-for-testing');
     });
 
-    it('should throw error on bad credentials', async () => {
-      // Override the handler for this test
+    it('reports only the status and safe OAuth code for bad credentials', async () => {
+      const description = 'Bad credentials';
+      const token = 'private-access-token';
       server.use(
-        http.post('https://testcompany.halopsa.com/auth/token', () => {
-          return HttpResponse.json(
-            { error: 'invalid_client', error_description: 'Bad credentials' },
-            { status: 400 }
-          );
-        })
+        http.post(`${config.baseUrl}/auth/token`, () =>
+          HttpResponse.json(
+            {
+              error: 'invalid_client',
+              error_description: `${description} ${config.clientSecret}`,
+              access_token: token,
+            },
+            { status: 400, statusText: description }
+          )
+        )
       );
 
-      await expect(authManager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      const error = await authManager.getToken().catch((e: unknown) => e);
+      if (!(error instanceof HaloPsaAuthenticationError)) throw error;
+      expect(error.message).toBe('Failed to acquire token: 400 invalid_client');
+      expect(error.response).toEqual({ error: 'invalid_client' });
+      for (const value of [description, config.clientSecret, token]) {
+        expect(JSON.stringify([error, error.response, error.stack])).not.toContain(value);
+      }
+    });
+
+    it.each([
+      [500, '<html>private data</html>'],
+      [400, '{"error":"private_data"}'],
+      [200, 'private data {'],
+    ] as const)('omits unsafe response details for %i', async (status, body) => {
+      server.use(
+        http.post(`${config.baseUrl}/auth/token`, () => HttpResponse.text(body, { status }))
+      );
+
+      const error = await authManager.getToken().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HaloPsaAuthenticationError);
+      expect(error).toMatchObject({
+        message: `Failed to acquire token: ${status}`,
+        statusCode: status,
+        response: undefined,
+      });
+      expect(JSON.stringify(error)).not.toContain('private');
+    });
+
+    it('omits an allowed code that matches the secret', async () => {
+      const manager = new AuthManager({ ...config, clientSecret: 'invalid_client' });
+      server.use(
+        http.post(`${config.baseUrl}/auth/token`, () =>
+          HttpResponse.json({ error: 'invalid_client' }, { status: 400 })
+        )
+      );
+
+      await expect(manager.getToken()).rejects.toMatchObject({
+        message: 'Failed to acquire token: 400',
+        response: undefined,
+      });
     });
 
     // `fetch` rejects with a bare `TypeError: fetch failed` for every
@@ -193,6 +278,15 @@ describe('AuthManager', () => {
         await expect(authManager.getToken()).rejects.toThrow(
           /does not match certificate's altnames/
         );
+      });
+
+      it('redacts the secret from network diagnostics', async () => {
+        stubFetchFailure(`ENOTFOUND ${config.clientSecret}`);
+
+        await expect(authManager.getToken()).rejects.toMatchObject({
+          message: 'Failed to acquire token: fetch failed (ENOTFOUND [redacted])',
+          response: undefined,
+        });
       });
 
       it('should surface a DNS failure cause', async () => {

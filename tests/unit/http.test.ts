@@ -64,6 +64,17 @@ describe('HttpClient response handling', () => {
     vi.unstubAllGlobals();
   });
 
+  it('omits the response body after a second 401', async () => {
+    vi.mocked(fetch).mockImplementation(async () =>
+      realResponse('{"message":"private data"}', { status: 401 })
+    );
+    await expect(makeClient().request('/Clients')).rejects.toMatchObject({
+      name: 'HaloPsaAuthenticationError',
+      statusCode: 401,
+      response: undefined,
+    });
+  });
+
   it('parses a JSON 200 response', async () => {
     vi.mocked(fetch).mockResolvedValue(realResponse('[{"id":1}]'));
     const result = await makeClient().request('/Tickets');

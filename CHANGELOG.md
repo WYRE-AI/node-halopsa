@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Compatibility improvement: the client requests the `all:standard` OAuth scope by default and, if HaloPSA rejects it with `invalid_scope`, retries once with `all`, so Halo API apps that only grant `all` keep working. The granted scope is available via `getGrantedScope()`.
+- Compatibility improvement: when no scope is configured, the client requests the default `all:standard` OAuth scope and, if HaloPSA rejects it with `invalid_scope`, retries once with `all`, so Halo API apps that only grant `all` keep working. An explicitly configured scope disables this fallback. The granted scope is available via `getGrantedScope()`.
+- Harden token request: no redirects; concise auth errors.
 
 ### Security
 

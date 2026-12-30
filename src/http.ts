@@ -184,11 +184,7 @@ export class HttpClient {
       case 401:
         // If this is already a retry after 401, don't retry again
         if (isRetryAfter401) {
-          throw new HaloPsaAuthenticationError(
-            'Authentication failed after token refresh',
-            401,
-            responseBody
-          );
+          throw new HaloPsaAuthenticationError('Authentication failed after token refresh', 401);
         }
         // Try to refresh the token and retry once
         await this.authManager.refreshToken();

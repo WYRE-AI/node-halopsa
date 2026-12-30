@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server.js';
 import { tokenSuccess } from '../fixtures/auth/index.js';
+import { HaloPsaAuthenticationError } from '../../src/errors.js';
 import { HaloPsaClient } from '../../src/client.js';
 
 describe('HaloPsaClient', () => {
@@ -66,6 +67,51 @@ describe('HaloPsaClient', () => {
 
     expect(body.get('grant_type')).toBe('client_credentials');
     expect(body.getAll('scope')).toEqual([expected]);
+  });
+
+  describe('OAuth scope fallback', () => {
+    function recordScopes(status: number, succeedOn: number = 0) {
+      const scopes: (string | null)[] = [];
+      server.use(
+        http.post('https://testcompany.halopsa.com/auth/token', async ({ request }) => {
+          scopes.push(new URLSearchParams(await request.text()).get('scope'));
+          return scopes.length === succeedOn
+            ? HttpResponse.json(tokenSuccess)
+            : HttpResponse.json({ error: 'invalid_scope' }, { status });
+        })
+      );
+      return scopes;
+    }
+
+    it.each([{}, { scope: undefined }])('falls back once with options %j', async (options) => {
+      const client = createClient(options);
+      const scopes = recordScopes(400, 2);
+
+      await client.clients.list();
+      expect(scopes).toEqual(['all:standard', 'all']);
+      expect(client.getConfig().scope).toBe('all:standard');
+      expect(client.getGrantedScope()).toBe('all');
+    });
+
+    describe.each([400, 401])('on %i invalid_scope', (status) => {
+      it.each(['all:standard', 'all', 'read:clients'])('keeps explicit %s', async (scope) => {
+        const client = createClient({ scope });
+        const scopes = recordScopes(status);
+
+        await expect(client.clients.list()).rejects.toThrow(HaloPsaAuthenticationError);
+        expect(scopes).toEqual([scope]);
+      });
+    });
+
+    it('keeps explicit all:standard on renewal', async () => {
+      const client = createClient({ scope: 'all:standard' });
+      const scopes = recordScopes(401, 1);
+
+      await client.clients.list();
+      client.invalidateToken();
+      await expect(client.clients.list()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(scopes).toEqual(['all:standard', 'all:standard']);
+    });
   });
 
   describe('resource initialization', () => {
