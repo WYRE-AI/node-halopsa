@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Changed the default OAuth scope from `all` to `all:standard`. Explicit scope overrides still work. The Halo API app needs only `all:standard`. Add `all:teams` only for access to teams beyond the logged-in agent's own.
+- Changed the default OAuth scope from `all` to `all:standard`. The Halo API app must have `all:standard` enabled. Team-scoped reads are limited to what `all:standard` returns.
 
 ### Security
 
