@@ -20,7 +20,9 @@ npm install node-halopsa
 
 ## Quick Start
 
-Enable `all:standard` in the Halo API app. The client requests only `all:standard` by default. Team-scoped reads are limited to what `all:standard` returns.
+We recommend giving the Halo API app the All Standard (`all:standard`) permission. By default, the client requests `all:standard` first. If HaloPSA rejects it as an invalid scope because the app only has the All (`all`) permission, the client retries once with `all`. Apps set to All still work.
+
+After a successful fallback, that client uses `all` for subsequent token requests. Call `client.getGrantedScope()` to see the scope used for the current token, or `null` if there is no token. With `all:standard`, team-scoped reads are limited to what that permission allows.
 
 ```typescript
 import { HaloPsaClient } from 'node-halopsa';

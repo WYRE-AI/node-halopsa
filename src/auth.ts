@@ -2,8 +2,28 @@
  * OAuth 2.0 Client Credentials token management for HaloPSA API
  */
 
-import type { ResolvedConfig } from './config.js';
+import { HALOPSA_SCOPE_LEGACY, HALOPSA_SCOPE_STANDARD, type ResolvedConfig } from './config.js';
 import { HaloPsaAuthenticationError } from './errors.js';
+
+type HaloOAuthScope = typeof HALOPSA_SCOPE_STANDARD | typeof HALOPSA_SCOPE_LEGACY;
+
+function isHaloInvalidScopeRejection(status: number, body: string | undefined): boolean {
+  if (status !== 400 && status !== 401) return false;
+  const trimmed = body?.trim();
+  if (!trimmed) return false;
+
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    return (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      'error' in parsed &&
+      parsed.error === 'invalid_scope'
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Describe a thrown request error in a way that names the actual problem.
@@ -44,7 +64,6 @@ interface OAuthTokenResponse {
   access_token: string;
   token_type: string;
   expires_in: number;
-  scope?: string;
 }
 
 /**
@@ -57,6 +76,7 @@ const EXPIRY_BUFFER_MS = 2 * 60 * 1000;
  */
 export class AuthManager {
   private readonly config: ResolvedConfig;
+  private preferredScope: HaloOAuthScope = HALOPSA_SCOPE_STANDARD;
   private token: TokenInfo | null = null;
   private refreshPromise: Promise<TokenInfo> | null = null;
 
@@ -102,6 +122,11 @@ export class AuthManager {
     return token.accessToken;
   }
 
+  /** Scope requested for the current token, or null before acquisition or after invalidation. */
+  getGrantedScope(): string | null {
+    return this.token?.scope ?? null;
+  }
+
   /**
    * Invalidate the current token
    */
@@ -121,7 +146,9 @@ export class AuthManager {
    */
   private async acquireToken(): Promise<TokenInfo> {
     // Set up the promise to prevent concurrent requests
-    this.refreshPromise = this.doAcquireToken();
+    const scope =
+      this.config.scope === HALOPSA_SCOPE_STANDARD ? this.preferredScope : this.config.scope;
+    this.refreshPromise = this.doAcquireToken(scope);
 
     try {
       const token = await this.refreshPromise;
@@ -135,7 +162,7 @@ export class AuthManager {
   /**
    * Perform the actual token acquisition using Client Credentials flow
    */
-  private async doAcquireToken(): Promise<TokenInfo> {
+  private async doAcquireToken(scope: string): Promise<TokenInfo> {
     const tokenUrl = `${this.config.baseUrl}/auth/token`;
 
     // Build the request body for client credentials flow
@@ -143,7 +170,7 @@ export class AuthManager {
       grant_type: 'client_credentials',
       client_id: this.config.clientId,
       client_secret: this.config.clientSecret,
-      scope: this.config.scope,
+      scope,
     });
 
     // Add tenant ID if provided (for multi-tenant applications)
@@ -161,7 +188,16 @@ export class AuthManager {
       });
 
       if (!response.ok) {
-        const errorBody = await response.text();
+        const errorBody = await response.text().catch(() => undefined);
+        if (
+          scope === HALOPSA_SCOPE_STANDARD &&
+          isHaloInvalidScopeRejection(response.status, errorBody)
+        ) {
+          const token = await this.doAcquireToken(HALOPSA_SCOPE_LEGACY);
+          this.preferredScope = HALOPSA_SCOPE_LEGACY;
+          return token;
+        }
+
         throw new HaloPsaAuthenticationError(
           `Failed to acquire token: ${response.status} ${response.statusText}`,
           response.status,
@@ -178,7 +214,7 @@ export class AuthManager {
         accessToken: data.access_token,
         tokenType: data.token_type,
         expiresAt,
-        scope: data.scope ?? this.config.scope,
+        scope,
       };
     } catch (error) {
       if (error instanceof HaloPsaAuthenticationError) {

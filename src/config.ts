@@ -4,6 +4,9 @@
 
 import { HaloPsaConfigurationError } from './errors.js';
 
+export const HALOPSA_SCOPE_STANDARD = 'all:standard' as const;
+export const HALOPSA_SCOPE_LEGACY = 'all' as const;
+
 /**
  * Validates a user-supplied base URL, enforcing HTTPS.
  * Plain HTTP is only permitted for localhost (for local testing).
@@ -151,7 +154,7 @@ export function resolveConfig(config: HaloPsaConfig): ResolvedConfig {
     clientSecret: config.clientSecret,
     baseUrl,
     tenantId: config.tenantId,
-    scope: config.scope ?? 'all:standard',
+    scope: config.scope ?? HALOPSA_SCOPE_STANDARD,
     rateLimit: {
       ...DEFAULT_RATE_LIMIT_CONFIG,
       ...config.rateLimit,

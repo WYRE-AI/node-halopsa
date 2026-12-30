@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Changed the default OAuth scope from `all` to `all:standard`. The Halo API app must have `all:standard` enabled. Team-scoped reads are limited to what `all:standard` returns.
+- Compatibility improvement: the client requests the `all:standard` OAuth scope by default and, if HaloPSA rejects it with `invalid_scope`, retries once with `all`, so Halo API apps that only grant `all` keep working. The granted scope is available via `getGrantedScope()`.
 
 ### Security
 

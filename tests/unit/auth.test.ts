@@ -4,6 +4,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
+import { tokenSuccess } from '../fixtures/auth/index.js';
 import { server } from '../mocks/server.js';
 import { AuthManager } from '../../src/auth.js';
 import { HaloPsaAuthenticationError } from '../../src/errors.js';
@@ -18,7 +19,7 @@ describe('AuthManager', () => {
       clientId: 'test-client-id',
       clientSecret: 'test-client-secret',
       baseUrl: 'https://testcompany.halopsa.com',
-      scope: 'all',
+      scope: 'all:standard',
       rateLimit: {
         enabled: true,
         maxRequests: 500,
@@ -29,6 +30,110 @@ describe('AuthManager', () => {
       },
     };
     authManager = new AuthManager(config);
+  });
+
+  describe('OAuth scope fallback', () => {
+    function recordScopes(respond: (scope: string | null) => Response) {
+      const scopes: (string | null)[] = [];
+      server.use(
+        http.post(`${config.baseUrl}/auth/token`, async ({ request }) => {
+          const scope = new URLSearchParams(await request.text()).get('scope');
+          scopes.push(scope);
+          return respond(scope);
+        })
+      );
+      return scopes;
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('reports the requested standard scope even if the response says all', async () => {
+      const scopes = recordScopes(() => HttpResponse.json(tokenSuccess));
+
+      expect(authManager.getGrantedScope()).toBeNull();
+      await authManager.getToken();
+      expect(scopes).toEqual(['all:standard']);
+      expect(authManager.getGrantedScope()).toBe('all:standard');
+    });
+
+    it.each([400, 401])('shares one fallback after %i invalid_scope', async (status) => {
+      const scopes = recordScopes((scope) =>
+        scope === 'all:standard'
+          ? HttpResponse.json({ error: 'invalid_scope' }, { status })
+          : HttpResponse.json(tokenSuccess)
+      );
+
+      const tokens = await Promise.all([authManager.getToken(), authManager.getToken()]);
+      expect(tokens).toEqual([tokenSuccess.access_token, tokenSuccess.access_token]);
+      expect(scopes).toEqual(['all:standard', 'all']);
+      expect(authManager.getGrantedScope()).toBe('all');
+
+      await authManager.refreshToken();
+      expect(scopes).toEqual(['all:standard', 'all', 'all']);
+    });
+
+    it('throws the fallback error without a third attempt', async () => {
+      const scopes = recordScopes((scope) =>
+        HttpResponse.json({ error: 'invalid_scope' }, { status: scope === 'all' ? 401 : 400 })
+      );
+
+      await expect(authManager.getToken()).rejects.toMatchObject({ statusCode: 401 });
+      expect(scopes).toEqual(['all:standard', 'all']);
+      expect(authManager.getGrantedScope()).toBeNull();
+    });
+
+    it.each([
+      [400, '{"error":"invalid_client"}'],
+      [401, '{"error":"invalid_client"}'],
+      [400, '{"error":"invalid_grant"}'],
+      [401, ''],
+      [401, '<html>Unauthorized</html>'],
+      [400, 'Error: invalid_scope'],
+      [400, 'null'],
+      [400, '"invalid_scope"'],
+      [403, '{"error":"invalid_scope"}'],
+      [500, '{"error":"invalid_scope"}'],
+      [503, '{"error":"invalid_scope"}'],
+    ] as const)('does not retry %i with body %s', async (status, body) => {
+      const scopes = recordScopes(() => HttpResponse.text(body, { status }));
+
+      await expect(authManager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(scopes).toEqual(['all:standard']);
+    });
+
+    it.each(['all', 'edit:tickets'])('does not retry explicit scope %s', async (scope) => {
+      const manager = new AuthManager({ ...config, scope });
+      const scopes = recordScopes(() =>
+        HttpResponse.json({ error: 'invalid_scope' }, { status: 400 })
+      );
+
+      await expect(manager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(scopes).toEqual([scope]);
+    });
+
+    it.each([
+      new TypeError('fetch failed'),
+      new DOMException('Request timed out', 'TimeoutError'),
+      new DOMException('Request aborted', 'AbortError'),
+    ])('does not retry a fetch rejection with $name', async (error) => {
+      const fetchMock = vi.fn().mockRejectedValue(error);
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(authManager.getToken()).rejects.toThrow(HaloPsaAuthenticationError);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry when the error body cannot be read', async () => {
+      const response = new Response(null, { status: 400 });
+      vi.spyOn(response, 'text').mockRejectedValue(new Error('Read failed'));
+      const fetchMock = vi.fn().mockResolvedValue(response);
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(authManager.getToken()).rejects.toMatchObject({ statusCode: 400 });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('getToken', () => {

@@ -169,6 +169,11 @@ export class HaloPsaClient {
     return this.config;
   }
 
+  /** Scope requested for the current token, or null before acquisition or after invalidation. */
+  getGrantedScope(): string | null {
+    return this.authManager.getGrantedScope();
+  }
+
   /**
    * Invalidate the current auth token, forcing a new token to be acquired
    * on the next request

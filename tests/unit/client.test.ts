@@ -58,7 +58,11 @@ describe('HaloPsaClient', () => {
       })
     );
 
+    expect(client.getGrantedScope()).toBeNull();
     await client.tickets.list();
+    expect(client.getGrantedScope()).toBe(expected);
+    client.invalidateToken();
+    expect(client.getGrantedScope()).toBeNull();
 
     expect(body.get('grant_type')).toBe('client_credentials');
     expect(body.getAll('scope')).toEqual([expected]);
